@@ -44,11 +44,13 @@ security-tool install instructions are provided.
 | Echidna | Property-based smart contract fuzzing | [Official repository and install instructions](https://github.com/crytic/echidna); [configuration](https://github.com/crytic/echidna/wiki/Configuration). |
 | Mythril | EVM symbolic analysis | [Installation documentation](https://mythril-classic.readthedocs.io/en/master/installation.html); [CLI documentation](https://mythril-classic.readthedocs.io/en/develop/). |
 
-The framework's `tool check` command only probes an executable's version and
-does not install it. Adapter enablement is a local configuration switch, not
-authorization to run the tool. Burp Suite and ZAP execution remains preview-only
-in Phase 4. Source-analysis adapters require a local repository, exact snapshot
-binding, explicit enablement, and a target-specific `source-analysis` approval.
+The framework's `tool check` command performs a non-executing PATH lookup.
+Version probes are disabled until a trusted production sandbox is available;
+the command does not install tools. Adapter enablement is a local configuration
+switch, not authorization to run the tool. Burp Suite and ZAP execution remains
+preview-only in Phase 4. Source-analysis adapters require a local repository,
+exact snapshot binding, explicit enablement, and a target-specific
+`source-analysis` approval.
 
 Android/Termux is not a supported environment for these external binaries.
 CodeQL's Linux support expects glibc; Foundry/Echidna and compiler dependencies

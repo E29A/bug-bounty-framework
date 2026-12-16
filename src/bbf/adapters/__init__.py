@@ -1,7 +1,9 @@
-"""Adapter contract and inventory; adapters require explicit enablement."""
+"""Adapter contract and inventory derived from the canonical tool registry."""
 
 from dataclasses import dataclass
 from typing import Protocol
+
+from bbf.tools import TOOL_SPECS
 
 
 @dataclass(frozen=True)
@@ -19,13 +21,11 @@ class ToolAdapter(Protocol):
     def info(self) -> AdapterInfo: ...
 
 
-INVENTORY = (
-    AdapterInfo("Burp Suite", ("url",), execution_supported=False),
-    AdapterInfo("OWASP ZAP", ("url",), execution_supported=False),
-    AdapterInfo("CodeQL", ("repository",), execution_supported=True),
-    AdapterInfo("Semgrep", ("repository",), execution_supported=True),
-    AdapterInfo("Slither", ("repository",), execution_supported=True),
-    AdapterInfo("Foundry", ("repository",), execution_supported=True),
-    AdapterInfo("Echidna", ("repository",), execution_supported=True),
-    AdapterInfo("Mythril", ("repository",), execution_supported=True),
+INVENTORY = tuple(
+    AdapterInfo(
+        spec.name,
+        ("url",) if spec.mode == "web" else ("repository",),
+        execution_supported=spec.execution_supported,
+    )
+    for spec in TOOL_SPECS.values()
 )

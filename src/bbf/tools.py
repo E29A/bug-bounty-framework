@@ -99,19 +99,24 @@ class ToolAdapter:
         self.sandbox = sandbox
 
     def availability(self, timeout: float = 5.0) -> dict[str, Any]:
-        if not _is_trusted_sandbox(self.sandbox):
+        # Resolving an executable on PATH is a filesystem lookup only. Do it
+        # before the sandbox gate so users can distinguish a missing
+        # installation from a present tool that cannot safely be probed.
+        executable = shutil.which(self.spec.executable)
+        if executable is None:
             return {"tool": self.spec.key, "available": False, "version": None,
                     "executable": self.spec.executable,
-                    "error": "Tool execution disabled: no trusted framework sandbox is configured"}
+                    "error": f"Tool executable {self.spec.executable!r} was not found on PATH"}
+        if not _is_trusted_sandbox(self.sandbox):
+            return {"tool": self.spec.key, "available": False, "version": None,
+                    "executable": executable,
+                    "error": "Tool detected, but version probing and execution are disabled: "
+                             "no trusted framework sandbox is configured"}
         assert self.sandbox is not None
         sandbox_available, sandbox_error = self.sandbox.available()
         if not sandbox_available:
             return {"tool": self.spec.key, "available": False, "version": None,
-                    "executable": self.spec.executable, "error": f"Sandbox unavailable: {sandbox_error}"}
-        executable = shutil.which(self.spec.executable)
-        if executable is None:
-            return {"tool": self.spec.key, "available": False, "version": None,
-                    "executable": self.spec.executable, "error": "Tool executable not found on PATH"}
+                    "executable": executable, "error": f"Sandbox unavailable: {sandbox_error}"}
         try:
             if not self.spec.version_args:
                 return {"tool": self.spec.key, "available": True, "version": "unknown",

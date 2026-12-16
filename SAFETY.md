@@ -13,8 +13,9 @@
   approval but cannot execute active tests.
 - Destructive testing, DoS, brute force, phishing, persistence, unauthorized
   data access, and real-fund movement are prohibited and cannot be approved.
-- Security tool adapters are disabled by default. `tool check` probes only
-  executable availability/version. Enabling an adapter does not grant approval.
+- Security tool adapters are disabled by default. `tool check` performs a
+  non-executing PATH lookup; version probes are blocked unless a trusted
+  production sandbox exists. Enabling an adapter does not grant approval.
   Source tools require a complete approved snapshot, an exact in-scope
   repository URL, a local checkout whose origin matches that URL, enablement,
   and an action-specific `source-analysis` approval. The manager builds fixed

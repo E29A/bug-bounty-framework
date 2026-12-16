@@ -144,8 +144,11 @@ documents and scope snapshot files remain separate records.
 
 ## Workers and tool adapters (Phase 4)
 
-Adapters are disabled unless explicitly enabled. Check inventory and local
-availability (version probes only):
+Adapters are disabled unless explicitly enabled. Inventory and PATH detection
+do not launch tools. A version probe would execute the binary, so it is blocked
+unless a trusted production sandbox is available. In the current build,
+execution and version probes remain disabled; a detected executable is reported
+as detected but unavailable for safe use:
 
 ```sh
 bbf tool list
@@ -165,6 +168,12 @@ bbf tool configure codeql --config \
   '{"database":"codeql-db","query_pack":"queries.qls","output_file":"results.sarif"}'
 ```
 
+Configuration keys are adapter-specific: CodeQL accepts `database`,
+`query_pack`, and `output_file`; Semgrep accepts `rules_file`; Slither, Echidna,
+and Mythril accept `contract`; Foundry accepts no options; Burp and ZAP accept
+no options. Values are local paths where applicable. This validates the
+adapter's argument shape, not the installed tool's compatibility or version.
+
 Tool configuration is stored under the workspace. Enabling a tool is not
 authorization to execute it. For source tools, the selected local checkout's
 Git origin must match an exact repository target in the approved snapshot, and
@@ -174,7 +183,10 @@ the snapshot must have a target-specific `source-analysis` approval. Use
 inspect the command before any use through the Python execution manager. Source
 tools can execute project build or test logic; review repositories and their
 dependencies first. Burp Suite and ZAP can be inspected/configured but are
-preview-only in Phase 4 and do not issue HTTP requests.
+preview-only and do not issue HTTP requests. No production-trusted sandbox is
+shipped, so source tool execution and version probes are disabled even after
+enablement and approval. Tool-specific version compatibility has not been
+verified in this environment.
 
 Workers run in the foreground and persist status in SQLite. A separate CLI
 invocation can request shutdown; it completes the current task first:
