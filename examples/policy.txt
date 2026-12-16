@@ -1,0 +1,10 @@
+Example Program
+
+In scope: app.example.org
+Out of scope: legacy.example.org
+The status of maybe.example.org is unclear; contact the program for clarification.
+
+Testing restrictions: no phishing, brute force, denial of service, destructive
+testing, unauthorized data access, or real fund movement.
+Disclosure: report findings privately and allow 90 days for remediation.
+Rewards start at $100 for eligible findings.
