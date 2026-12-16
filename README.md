@@ -1,1 +1,99 @@
-# bug-bounty-framework
+# Bug Bounty Framework
+
+An offline-first, safety-gated foundation for organizing authorized bug bounty
+assessments. A program URL is metadata only: it does not grant authorization.
+
+Phase 1 supports local intake, YAML scope, offline assessment planning,
+approval audit records, JSONL evidence, and draft reports. Phase 2 adds explicit
+policy retrieval, heuristic candidate extraction, human review, and immutable
+hash-addressed scope snapshots. Phase 3 adds the SQLite registry and offline
+jobs. Phase 4 adds leased workers and disabled-by-default adapters. Phase 5
+adds an approval-bound local source-analysis pipeline for CodeQL, Semgrep,
+Slither, Foundry, Echidna, and Mythril. Burp and ZAP remain excluded from
+automatic execution. Tool results remain unverified evidence. No production
+scanning, automatic exploitation, tool installation, or report submission is
+performed by default. A program or policy URL is not authorization.
+
+Phase 6 adds a persistent finding registry with conservative evidence-aware
+deduplication and a human-reviewed lifecycle. Scanner output cannot confirm a
+finding automatically; confirmation requires an explicit human validation
+decision.
+
+Phase 7 generates versioned Markdown and JSON reports from completed assessment
+jobs. Reports remain drafts until a human approves an exact revision, and export
+is local only; no report is submitted automatically.
+
+Phase 8 adds a JSON-oriented `workflow` CLI for coordinating policy intake,
+human scope review, approved local analysis, finding authoring, and report
+approval. It composes existing gates and does not grant authorization or submit
+reports.
+
+Phase 3 adds a local SQLite program registry and resumable offline assessment
+jobs. Each job binds to the exact approved scope snapshot hash for the current
+policy version. Built-in tasks only verify the binding and generate an offline
+plan; they do not access targets or run tools. See [docs/USAGE.md](docs/USAGE.md).
+
+## Install
+
+Python 3.11+ is required. On Ubuntu, create a virtual environment and install:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+```
+
+Android/Termux is not a supported primary environment. The Python-only core may
+work there, but tool support, filesystem behavior, and future integrations are
+not verified on Termux. Ubuntu is the supported target; do not infer tool
+availability from this framework.
+
+## Phase 2 policy and scope workflow
+
+Fetch only the policy URL you explicitly supply, or import a policy document
+you already have:
+
+```sh
+bbf policy fetch 'https://policy.example.org/program/policy'
+bbf policy import examples/policy.txt \
+  --source-url 'https://policy.example.org/program/policy' --content-type text/plain
+```
+
+Use the returned policy ID with `bbf policy parse ID` and `bbf policy review ID`.
+The parser extracts literal candidate assets and policy excerpts; its heuristic
+output is not verified scope. Review all candidates, restrictions, and
+exclusions. Accept or reject each candidate with `bbf policy candidate`; an
+ambiguous candidate requires `--resolve-as in_scope` and a review note. An
+explicitly excluded or wildcard asset cannot be accepted.
+
+After every candidate has a review decision, create a pending snapshot with
+`bbf scope snapshot POLICY_ID`. Approve exact targets with `bbf scope approve`,
+providing the snapshot ID, complete SHA-256 hash, action, typed target values,
+reviewer, and reason. `bbf scope show` displays the immutable snapshot and its
+linked audit decisions. A later policy or scope change creates a new hash and
+does not inherit prior approval.
+
+Retrieved pages are not executed. Fetching is limited to explicitly supplied
+HTTP(S) URLs, public DNS addresses, standard web ports, bounded timeouts and
+response size, supported text types, and validated redirects. The parser never
+fetches links found in policy content. See [SAFETY.md](SAFETY.md) for the full
+SSRF and approval model.
+
+## Phase 1 workflow
+
+1. Record the program URL as unverified metadata: `bbf intake 'https://example.org/program' --name Example`.
+2. Review the official policy yourself and create a scope manifest from
+   `examples/scope.yaml`. Extracted entries are not verified entries.
+3. Mark only entries confirmed against the official policy as `verified`, then
+   run `bbf scope-check examples/scope.yaml`.
+4. Generate an offline plan with `bbf plan examples/scope.yaml`.
+5. Record approvals with `bbf approve active-production --approver 'Reviewer' --reason '...'`.
+6. Append evidence and draft reports locally. Reports require human review and
+   must be submitted manually.
+
+Scope manifests use an explicit allowlist. Wildcard domains are rejected;
+subdomains and discovered assets are never inferred as authorized. Phase 1 does
+not execute active testing even when an approval is recorded.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md), [SAFETY.md](SAFETY.md),
+[docs/INSTALLATION.md](docs/INSTALLATION.md), and [docs/USAGE.md](docs/USAGE.md).

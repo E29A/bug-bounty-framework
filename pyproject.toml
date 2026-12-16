@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bug-bounty-framework"
+version = "0.1.0"
+description = "Offline-first, safety-gated bug bounty assessment foundation"
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "mypy>=1.10,<1.16", "types-PyYAML>=6.0",
+       "ruff>=0.5; sys_platform != 'android'"]
+
+[project.scripts]
+bbf = "bbf.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

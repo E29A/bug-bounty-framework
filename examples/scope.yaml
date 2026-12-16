@@ -1,0 +1,13 @@
+version: 1
+program: Example program
+policy_sources:
+  - https://example.org/security
+entries:
+  - type: domain
+    value: app.example.org
+    status: extracted
+    source: https://example.org/security
+  - type: repository
+    value: https://github.com/example/project
+    status: extracted
+    source: https://example.org/security
