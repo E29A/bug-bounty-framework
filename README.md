@@ -48,6 +48,28 @@ work there, but tool support, filesystem behavior, and future integrations are
 not verified on Termux. Ubuntu is the supported target; do not infer tool
 availability from this framework.
 
+## Phase 10 production sandbox status
+
+Security-tool execution remains disabled. The framework does not ship a
+production-trusted sandbox backend, and its trust check intentionally rejects
+all injected backends, including mocks and third-party implementations. Tool
+availability checks therefore cannot launch a tool, and approved scope or
+plan records do not enable host execution.
+
+The current runtime is Android/Termux on Linux. Although `unshare` is present,
+harmless probes to create user and combined user/mount/PID/network namespaces
+both fail (`Invalid argument`). This environment does not provide a verified
+mechanism for a filesystem jail, network denial, process isolation, privilege
+drop, syscall filtering, and CPU/memory/process limits together. The presence
+of a command or a backend's own availability response is not treated as proof
+of isolation. No fallback to host execution is permitted.
+
+Production execution can only be enabled after a reviewed framework-owned
+backend enforces and verifies all of those controls on a supported OS. Until
+then, keep execution disabled; local source-analysis previews and existing
+scope and human-approval checks remain separate gates and are not evidence that
+execution is sandboxed.
+
 ## Phase 2 policy and scope workflow
 
 Fetch only the policy URL you explicitly supply, or import a policy document
