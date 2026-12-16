@@ -1,7 +1,23 @@
+# Python
 __pycache__/
 *.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test and tool caches
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
+
+# Local environments and framework state
 .venv/
 .bbf/
+.env
+
+# OS and editor noise
+.DS_Store
+.idea/
+.vscode/
