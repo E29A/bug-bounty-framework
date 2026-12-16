@@ -3,6 +3,8 @@ import subprocess
 
 import pytest
 
+from conftest import MockSandbox
+
 from bbf.config import Settings
 from bbf.errors import SafetyError
 from bbf.findings import FindingRegistry
@@ -23,7 +25,7 @@ class LocalPolicy:
                               content.decode(), ())
 
 
-def test_workflow_full_local_gated_path_with_report_authoring(tmp_path, monkeypatch):
+def test_workflow_full_local_gated_path_with_report_authoring(tmp_path, monkeypatch, allow_mock_sandbox):
     settings = Settings.load(str(tmp_path / "workspace"))
     snapshots = ScopeSnapshots(settings)
     monkeypatch.setattr("bbf.tools.shutil.which", lambda _name: "/mock/semgrep")
@@ -36,7 +38,7 @@ def test_workflow_full_local_gated_path_with_report_authoring(tmp_path, monkeypa
                  '"severity":"HIGH","confidence":"MEDIUM"}}]}'
         return subprocess.CompletedProcess(command, 0, output, "")
 
-    tools = ExecutionManager(settings, snapshots, runner=runner)
+    tools = ExecutionManager(settings, snapshots, sandbox=MockSandbox(runner))
     workflow = WorkflowManager(settings, tool_manager=tools)
     started = workflow.start("Example", "https://platform.example/program",
                              "https://policy.example/program", LocalPolicy())

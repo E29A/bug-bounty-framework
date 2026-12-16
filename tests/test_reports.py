@@ -3,6 +3,8 @@ import subprocess
 
 import pytest
 
+from conftest import MockSandbox
+
 from bbf.errors import SafetyError, ValidationError
 from bbf.findings import FindingRegistry
 from bbf.jobs import JobEngine
@@ -32,7 +34,7 @@ def _completed_job(tmp_path, monkeypatch):
     engine = JobEngine(settings, snapshots=snapshots)
     job = engine.create(program["program_id"], snapshot["snapshot"]["snapshot_id"],
                         snapshot["snapshot_sha256"])
-    manager = ExecutionManager(settings, snapshots, runner=runner)
+    manager = ExecutionManager(settings, snapshots, sandbox=MockSandbox(runner))
     manager.configure("semgrep", {"rules_file": "rules.yml"})
     manager.enable("semgrep", True)
     pipeline = AssessmentPipeline(engine, manager)
@@ -43,7 +45,7 @@ def _completed_job(tmp_path, monkeypatch):
     return settings, engine, program, snapshot, job, pipeline
 
 
-def test_report_content_approval_export_and_revision_invalidation(tmp_path, monkeypatch):
+def test_report_content_approval_export_and_revision_invalidation(tmp_path, monkeypatch, allow_mock_sandbox):
     settings, engine, program, snapshot, job, _ = _completed_job(tmp_path, monkeypatch)
     findings = FindingRegistry(settings)
     finding = findings.list(job_id=job["job_id"])[0]

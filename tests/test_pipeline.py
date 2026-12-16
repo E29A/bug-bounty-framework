@@ -4,6 +4,8 @@ from uuid import uuid4
 
 import pytest
 
+from conftest import MockSandbox
+
 from bbf.errors import SafetyError
 from bbf.findings import FindingRegistry
 from bbf.jobs import JobEngine
@@ -13,7 +15,7 @@ from bbf.workers import WorkerEngine
 from test_workers_tools import approved_source_project
 
 
-def test_pipeline_plan_approval_worker_run_results_and_provenance(tmp_path, monkeypatch):
+def test_pipeline_plan_approval_worker_run_results_and_provenance(tmp_path, monkeypatch, allow_mock_sandbox):
     settings, snapshots, program, snapshot, target, project = approved_source_project(tmp_path)
     (project / "rules.yml").write_text("rules: []\n", encoding="utf-8")
 
@@ -30,7 +32,7 @@ def test_pipeline_plan_approval_worker_run_results_and_provenance(tmp_path, monk
     engine = JobEngine(settings, snapshots=snapshots)
     job = engine.create(program["program_id"], snapshot["snapshot"]["snapshot_id"],
                         snapshot["snapshot_sha256"])
-    manager = ExecutionManager(settings, snapshots, runner=runner)
+    manager = ExecutionManager(settings, snapshots, sandbox=MockSandbox(runner))
     manager.configure("semgrep", {"rules_file": "rules.yml"})
     manager.enable("semgrep", True)
     pipeline = AssessmentPipeline(engine, manager)
@@ -82,7 +84,7 @@ def test_pipeline_plan_approval_worker_run_results_and_provenance(tmp_path, monk
     assert managed.statistics()["confirmed"] == 1
 
 
-def test_pipeline_rejects_incompatible_tools_and_unapproved_execution(tmp_path):
+def test_pipeline_rejects_incompatible_tools_and_unapproved_execution(tmp_path, allow_mock_sandbox):
     settings, snapshots, program, snapshot, _, project = approved_source_project(tmp_path)
     engine = JobEngine(settings, snapshots=snapshots)
     job = engine.create(program["program_id"], snapshot["snapshot"]["snapshot_id"],
@@ -93,7 +95,7 @@ def test_pipeline_rejects_incompatible_tools_and_unapproved_execution(tmp_path):
     assert not (settings.workspace / "assessment-results").exists()
 
 
-def test_pipeline_rejects_repository_symlink_escaping_checkout(tmp_path):
+def test_pipeline_rejects_repository_symlink_escaping_checkout(tmp_path, allow_mock_sandbox):
     settings, snapshots, program, snapshot, _, project = approved_source_project(tmp_path)
     outside = tmp_path / "outside.sol"
     outside.write_text("contract Outside {}", encoding="utf-8")
@@ -115,7 +117,7 @@ def test_finding_normalization_keeps_results_unverified_and_provenance():
     assert findings[0]["provenance"]["snapshot_hash"] == "abc"
 
 
-def test_finding_dedup_links_occurrences_with_same_evidence_location_and_category(tmp_path, monkeypatch):
+def test_finding_dedup_links_occurrences_with_same_evidence_location_and_category(tmp_path, monkeypatch, allow_mock_sandbox):
     settings, snapshots, program, snapshot, target, project = approved_source_project(tmp_path)
     (project / "rules.yml").write_text("rules: []\n", encoding="utf-8")
     monkeypatch.setattr("bbf.tools.shutil.which", lambda _name: "/mock/semgrep")
@@ -130,7 +132,7 @@ def test_finding_dedup_links_occurrences_with_same_evidence_location_and_categor
     engine = JobEngine(settings, snapshots=snapshots)
     job = engine.create(program["program_id"], snapshot["snapshot"]["snapshot_id"],
                         snapshot["snapshot_sha256"])
-    manager = ExecutionManager(settings, snapshots, runner=runner)
+    manager = ExecutionManager(settings, snapshots, sandbox=MockSandbox(runner))
     manager.configure("semgrep", {"rules_file": "rules.yml"})
     manager.enable("semgrep", True)
     pipeline = AssessmentPipeline(engine, manager)

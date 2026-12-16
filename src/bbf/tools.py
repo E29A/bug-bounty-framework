@@ -7,10 +7,8 @@ import hashlib
 import configparser
 import os
 import re
-import signal
 import shutil
 import subprocess
-import threading
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +53,16 @@ class ToolResult:
 ToolRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
+class SandboxBackend:
+    """Untrusted extension interface; subclasses are never trusted for production."""
+
+    def available(self) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def run(self, command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise NotImplementedError
+
+
 TOOL_SPECS = {
     "burp": ToolSpec("burp", "Burp Suite", "burpsuite", (),
                       "HTTP traffic analysis and authorized web testing", "web", False,
@@ -86,11 +94,20 @@ TOOL_SPECS = {
 class ToolAdapter:
     """A fixed-argument adapter. User supplied strings never become shell syntax."""
 
-    def __init__(self, spec: ToolSpec, runner: ToolRunner | None = None) -> None:
+    def __init__(self, spec: ToolSpec, sandbox: SandboxBackend | None = None) -> None:
         self.spec = spec
-        self.runner = runner or subprocess.run
+        self.sandbox = sandbox
 
     def availability(self, timeout: float = 5.0) -> dict[str, Any]:
+        if not _is_trusted_sandbox(self.sandbox):
+            return {"tool": self.spec.key, "available": False, "version": None,
+                    "executable": self.spec.executable,
+                    "error": "Tool execution disabled: no trusted framework sandbox is configured"}
+        assert self.sandbox is not None
+        sandbox_available, sandbox_error = self.sandbox.available()
+        if not sandbox_available:
+            return {"tool": self.spec.key, "available": False, "version": None,
+                    "executable": self.spec.executable, "error": f"Sandbox unavailable: {sandbox_error}"}
         executable = shutil.which(self.spec.executable)
         if executable is None:
             return {"tool": self.spec.key, "available": False, "version": None,
@@ -99,7 +116,7 @@ class ToolAdapter:
             if not self.spec.version_args:
                 return {"tool": self.spec.key, "available": True, "version": "unknown",
                         "executable": executable, "error": None}
-            result = _invoke(self.runner, [executable, *self.spec.version_args],
+            result = _invoke(self.sandbox, [executable, *self.spec.version_args],
                              timeout=timeout, env=_safe_environment())
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {"tool": self.spec.key, "available": False, "version": None,
@@ -173,9 +190,10 @@ class ToolAdapter:
             raise ValidationError("Tool timeout must be between 1 and 1800 seconds")
         cwd = source_path.resolve(strict=True)
         command = self.command(cwd, config)
+        _require_sandbox(self.sandbox)
         started = utc_now()
         try:
-            process = _invoke(self.runner, command, cwd=str(cwd), timeout=timeout,
+            process = _invoke(self.sandbox, command, cwd=str(cwd), timeout=timeout,
                               env=_safe_environment())
             stdout = process.stdout[:OUTPUT_LIMIT]
             stderr = process.stderr[:OUTPUT_LIMIT]
@@ -226,10 +244,10 @@ class ToolAdapter:
 
 class ExecutionManager:
     def __init__(self, settings: Settings, snapshots: ScopeSnapshots,
-                 runner: ToolRunner | None = None) -> None:
+                 sandbox: SandboxBackend | None = None) -> None:
         self.settings = settings
         self.snapshots = snapshots
-        self.runner = runner
+        self.sandbox = sandbox
         self.path = settings.workspace / "tools.json"
 
     def inventory(self, check: bool = False, tool: str | None = None) -> list[dict[str, Any]]:
@@ -243,12 +261,12 @@ class ExecutionManager:
                    "execution_supported": spec.execution_supported,
                    "installation_reference": spec.installation_url}
             if check:
-                row.update(ToolAdapter(spec, self.runner).availability())
+                row.update(ToolAdapter(spec, self.sandbox).availability())
             result.append(row)
         return result
 
     def configure(self, tool: str, config: dict[str, Any]) -> dict[str, Any]:
-        adapter = ToolAdapter(self._spec(tool), self.runner)
+        adapter = ToolAdapter(self._spec(tool), self.sandbox)
         clean = adapter.validate_config(config)
         values = self._read_config()
         entry = values.setdefault(tool, {"enabled": False, "config": {}})
@@ -306,7 +324,7 @@ class ExecutionManager:
         if not path.is_dir() or _repository_origin(path) != _normalize_repository(target["value"]):
             raise SafetyError("Local repository origin does not exactly match the approved repository target")
         adapter_config = config_override if config_override is not None else config.get("config", {})
-        command = ToolAdapter(spec, self.runner).command(path, adapter_config)
+        command = ToolAdapter(spec, self.sandbox).command(path, adapter_config)
         result["status"] = "ready_for_execution"
         result["command"] = command
         result["notice"] = "Execution is local-source-only and requires this explicit preview/approval path."
@@ -327,7 +345,7 @@ class ExecutionManager:
         started = utc_now()
         self._audit_execution(tool, target, snapshot_hash, command, "started",
                               parameters={"timeout_seconds": timeout})
-        result = ToolAdapter(spec, self.runner)._execute(
+        result = ToolAdapter(spec, self.sandbox)._execute(
             source_path.resolve(), (config_override if config_override is not None else
                                     self._read_config()[tool].get("config", {})), timeout)
         self._audit_execution(tool, target, snapshot_hash, command, result.status,
@@ -508,63 +526,25 @@ def _as_text(value: str | bytes | None) -> str:
     return value or ""
 
 
-def _invoke(runner: ToolRunner | None, command: list[str], *, timeout: float,
+def _require_sandbox(sandbox: SandboxBackend | None) -> None:
+    if not _is_trusted_sandbox(sandbox):
+        raise SafetyError("Tool execution refused: no trusted framework sandbox is configured")
+    assert sandbox is not None
+    available, reason = sandbox.available()
+    if not available:
+        raise SafetyError(f"Tool execution refused: sandbox backend unavailable: {reason}")
+
+
+def _is_trusted_sandbox(sandbox: SandboxBackend | None) -> bool:
+    # Intentionally false until the framework ships and registers a reviewed
+    # implementation. An interface implementation or test double is not trust.
+    return False
+
+
+def _invoke(sandbox: SandboxBackend | None, command: list[str], *, timeout: float,
             cwd: str | None = None, env: dict[str, str] | None = None
             ) -> subprocess.CompletedProcess[str]:
-    if runner is not None:
-        return runner(command, cwd=cwd, capture_output=True, text=True, timeout=timeout,
-                      check=False, env=env)
-
-    process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, env=env, start_new_session=True)
-    output = bytearray()
-    errors = bytearray()
-
-    def drain(stream: Any, buffer: bytearray) -> None:
-        while True:
-            chunk = stream.read(8192)
-            if not chunk:
-                break
-            remaining = OUTPUT_LIMIT - len(buffer)
-            if remaining > 0:
-                buffer.extend(chunk[:remaining])
-
-    assert process.stdout is not None and process.stderr is not None
-    stdout_thread = threading.Thread(target=drain, args=(process.stdout, output), daemon=True)
-    stderr_thread = threading.Thread(target=drain, args=(process.stderr, errors), daemon=True)
-    stdout_thread.start()
-    stderr_thread.start()
-    try:
-        process.wait(timeout=timeout)
-    except KeyboardInterrupt:
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=2)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-        stdout_thread.join(timeout=2)
-        stderr_thread.join(timeout=2)
-        raise
-    except subprocess.TimeoutExpired as exc:
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=2)
-        except (ProcessLookupError, subprocess.TimeoutExpired):
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-        stdout_thread.join(timeout=2)
-        stderr_thread.join(timeout=2)
-        raise subprocess.TimeoutExpired(command, timeout, output=bytes(output),
-                                         stderr=bytes(errors)) from exc
-    stdout_thread.join(timeout=2)
-    stderr_thread.join(timeout=2)
-    return subprocess.CompletedProcess(command, process.returncode,
-                                        bytes(output).decode("utf-8", errors="replace"),
-                                        bytes(errors).decode("utf-8", errors="replace"))
+    _require_sandbox(sandbox)
+    assert sandbox is not None
+    return sandbox.run(command, cwd=cwd, capture_output=True, text=True,
+                       timeout=timeout, check=False, env=env)

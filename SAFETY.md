@@ -44,7 +44,12 @@ expired or interrupted tasks can be retried, so execution is at-least-once
 across a crash window. Worker stop requests are graceful at task boundaries.
 Local source tools can execute project tests/build logic (not just parse files),
 so users must review the repository and its dependencies before approving them.
-Tool execution has a timeout and structured bounded output. Audit records retain
+No trusted production sandbox backend exists in this project. All security-tool
+execution remains disabled, including when an arbitrary backend or test mock is
+provided. The backend interface is not a trust mechanism; only a future
+framework-controlled implementation can be trusted. There is no host-process
+fallback. Timeout and bounded-output controls remain in place for any future
+trusted backend. Audit records retain
 the command, parameters, status, and output hash, and redact common secret-shaped
 values; logs are not a secret-storage mechanism or tamper-proof.
 

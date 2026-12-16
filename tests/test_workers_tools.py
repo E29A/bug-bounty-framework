@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import MockSandbox
+
 from bbf.config import Settings
 from bbf.cli import parser
 from bbf.errors import SafetyError, ValidationError
@@ -173,13 +175,14 @@ def test_worker_rechecks_snapshot_approval_before_running_a_task(tmp_path):
 
 
 def test_adapter_availability_configuration_and_safe_argument_building(tmp_path, monkeypatch):
-    adapter = ToolAdapter(TOOL_SPECS["semgrep"], runner=lambda *args, **kwargs: None)
+    adapter = ToolAdapter(TOOL_SPECS["semgrep"], sandbox=MockSandbox(lambda *args, **kwargs: None))
     monkeypatch.setattr("bbf.tools.shutil.which", lambda _name: None)
     assert adapter.availability()["available"] is False
     monkeypatch.setattr("bbf.tools.shutil.which", lambda _name: "/usr/bin/semgrep")
-    version = ToolAdapter(TOOL_SPECS["semgrep"], runner=lambda *args, **kwargs:
-                          subprocess.CompletedProcess(args[0], 0, "Semgrep 9.9", "")).availability()
-    assert version["available"] is True and version["version"] == "Semgrep 9.9"
+    version = ToolAdapter(TOOL_SPECS["semgrep"], sandbox=MockSandbox(lambda *args, **kwargs:
+                          subprocess.CompletedProcess(args[0], 0, "Semgrep 9.9", ""))).availability()
+    assert version["available"] is False
+    assert "no trusted framework sandbox" in version["error"]
     with pytest.raises(ValidationError, match="Unsupported"):
         adapter.validate_config({"arbitrary_command": "id"})
     root = tmp_path / "repo"
@@ -211,7 +214,34 @@ def test_adapter_availability_configuration_and_safe_argument_building(tmp_path,
     assert "--offline" in foundry.command(root, {})
 
 
-def test_execution_manager_requires_enable_exact_source_approval_and_redacts_output(tmp_path):
+def test_execution_refuses_missing_or_unavailable_sandbox_without_fallback(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "rules.yml").write_text("rules: []", encoding="utf-8")
+    adapter = ToolAdapter(TOOL_SPECS["semgrep"])
+    with pytest.raises(SafetyError, match="no trusted framework sandbox"):
+        adapter._execute(root, {"rules_file": "rules.yml"}, timeout=2)
+
+    unavailable = MockSandbox(available=False)
+    adapter = ToolAdapter(TOOL_SPECS["semgrep"], sandbox=unavailable)
+    with pytest.raises(SafetyError, match="no trusted framework sandbox"):
+        adapter._execute(root, {"rules_file": "rules.yml"}, timeout=2)
+    assert unavailable.requests == []
+
+
+def test_arbitrary_available_backend_is_rejected(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "rules.yml").write_text("rules: []", encoding="utf-8")
+    backend = MockSandbox(lambda command, **kwargs:
+                          subprocess.CompletedProcess(command, 0, '{"results": []}', ""))
+    with pytest.raises(SafetyError, match="no trusted framework sandbox"):
+        ToolAdapter(TOOL_SPECS["semgrep"], sandbox=backend)._execute(
+            root, {"rules_file": "rules.yml"}, timeout=17)
+    assert backend.requests == []
+
+
+def test_execution_manager_requires_enable_and_refuses_untrusted_backend(tmp_path):
     settings, snapshots, program, snapshot, target, project = approved_source_project(tmp_path)
 
     def runner(command, **kwargs):
@@ -219,7 +249,7 @@ def test_execution_manager_requires_enable_exact_source_approval_and_redacts_out
         return subprocess.CompletedProcess(command, 0,
                                             '{"findings": [], "token": "supersecret"}', "")
 
-    manager = ExecutionManager(settings, snapshots, runner=runner)
+    manager = ExecutionManager(settings, snapshots, sandbox=MockSandbox(runner))
     (project / "rules.yml").write_text("rules: []\n", encoding="utf-8")
     manager.configure("semgrep", {"rules_file": "rules.yml"})
     with pytest.raises(SafetyError, match="disabled"):
@@ -231,14 +261,10 @@ def test_execution_manager_requires_enable_exact_source_approval_and_redacts_out
                               snapshot["snapshot"]["snapshot_id"], snapshot["snapshot_sha256"],
                               target, project)
     assert preview["status"] == "ready_for_execution"
-    result = manager.execute("semgrep", snapshot["snapshot"]["policy_id"],
-                             snapshot["snapshot"]["snapshot_id"], snapshot["snapshot_sha256"],
-                             target, project)
-    assert result.status == "completed"
-    assert result.output["token"] == "[REDACTED]"
-    audit = (settings.workspace / "tool-executions.jsonl").read_text(encoding="utf-8")
-    assert "supersecret" not in audit
-    assert "snapshot_sha256" in audit and "timeout_seconds" in audit
+    with pytest.raises(SafetyError, match="no trusted framework sandbox"):
+        manager.execute("semgrep", snapshot["snapshot"]["policy_id"],
+                        snapshot["snapshot"]["snapshot_id"], snapshot["snapshot_sha256"],
+                        target, project)
     with pytest.raises(SafetyError, match="exact approved snapshot target"):
         manager.preview("semgrep", snapshot["snapshot"]["policy_id"],
                         snapshot["snapshot"]["snapshot_id"], snapshot["snapshot_sha256"],
@@ -281,11 +307,11 @@ def test_source_execution_requires_bound_source_analysis_approval(tmp_path):
                         target, project)
 
 
-def test_adapter_timeout_returns_structured_result(tmp_path):
+def test_adapter_timeout_handling_can_only_be_exercised_in_test_path(tmp_path, allow_mock_sandbox):
     def timeout_runner(command, **kwargs):
         raise subprocess.TimeoutExpired(command, kwargs["timeout"], output="partial")
 
-    adapter = ToolAdapter(TOOL_SPECS["semgrep"], runner=timeout_runner)
+    adapter = ToolAdapter(TOOL_SPECS["semgrep"], sandbox=MockSandbox(timeout_runner))
     root = tmp_path / "repo"
     root.mkdir()
     (root / "rules.yml").write_text("rules: []", encoding="utf-8")
@@ -294,7 +320,7 @@ def test_adapter_timeout_returns_structured_result(tmp_path):
     assert result.output["stdout"] == "partial"
 
 
-def test_codeql_adapter_returns_local_sarif_as_structured_output(tmp_path):
+def test_codeql_adapter_returns_local_sarif_as_structured_output(tmp_path, allow_mock_sandbox):
     root = tmp_path / "repo"
     root.mkdir()
     (root / "database").mkdir()
@@ -306,7 +332,7 @@ def test_codeql_adapter_returns_local_sarif_as_structured_output(tmp_path):
         output_path.write_text('{"version":"2.1.0","runs":[]}', encoding="utf-8")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    adapter = ToolAdapter(TOOL_SPECS["codeql"], runner=runner)
+    adapter = ToolAdapter(TOOL_SPECS["codeql"], sandbox=MockSandbox(runner))
     result = adapter._execute(root, {"database": "database", "query_pack": "queries.qls",
                                      "output_file": "results.sarif"}, timeout=10)
     assert result.status == "completed"
